@@ -770,7 +770,7 @@ class MainWindow(QMainWindow):
         form_layout.addRow("Подтема:", self.set_combo)
         form_layout.addRow("Выборка (N):", self.spin_n)
         form_layout.addRow("Интервалы (K):", self.spin_bins)
-        form_layout.addRow("σ/μ норм. шагов:", self.spin_sigma)
+        form_layout.addRow("Разброс Δ/μ равн. шагов:", self.spin_sigma)
         form_layout.addRow("Переопределение Pi:", self.combo_pi)
 
         self.btn_run_lab1 = QPushButton("Построить гистограмму")

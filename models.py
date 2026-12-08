@@ -30,12 +30,13 @@ class Lab1Model:
         const_val = st[0][step_idx]
         if const_val != 0.0:
             return max(const_val, 0.0)
-        mu = st[1][step_idx]
-        sigma = abs(mu) * self.sigma_coef
-        if sigma <= 0.0:
-            return max(mu, 0.0)
-        val = np.random.normal(mu, sigma)
-        return max(val, 0.0)
+        mu = max(st[1][step_idx], 0.0)
+        delta = mu * self.sigma_coef
+        if delta <= 0.0:
+            return mu
+        low = max(0.0, mu - delta)
+        high = mu + delta
+        return float(np.random.uniform(low, high))
 
     def simulate_route(self, route, subtopic_name, p_error_override=None):
         total_time = 0.0
