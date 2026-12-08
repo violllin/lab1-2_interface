@@ -26,15 +26,15 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Моделирование диалоговых систем")
         self.resize(1300, 850)
 
-        self.lab1_model = Lab1Model()
-        self.lab2_model = Lab2Model(self.lab1_model)
-        self.lab2_data_model = Lab1Model()
+        self.lab1_model = Lab1Model(("Подтема 1", "Подтема 2"))
+        self.lab2_data_model = Lab1Model(("Регулирование", "Восстановление"))
+        self.lab2_model = Lab2Model(self.lab2_data_model)
 
         self.setStyleSheet("""
             QMainWindow, QWidget, QDialog, QMessageBox, QScrollArea {
                 background-color: #ffffff;
                 color: #2c3e50;
-                font-family: 'Segoe UI', Arial;
+                font-family: Arial, Helvetica, sans-serif;
                 font-size: 10pt;
             }
             QMessageBox QLabel {
@@ -169,6 +169,11 @@ class MainWindow(QMainWindow):
         self.sidebar.setCurrentRow(0)
 
     # ----------------------------- DATA PAGE -----------------------------
+    def _subtopic_keys(self, tab_key):
+        if tab_key == "ЛР1":
+            return ["Подтема 1", "Подтема 2"]
+        return ["Регулирование", "Восстановление"]
+
     def _create_data_set_widget(self, tab_key):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -177,18 +182,19 @@ class MainWindow(QMainWindow):
         container_widget = QWidget()
         container_layout = QVBoxLayout(container_widget)
 
-        self.route_inputs[tab_key] = {"Регулирование": [], "Восстановление": []}
-        self.route_weight_inputs[tab_key] = {"Регулирование": [], "Восстановление": []}
-        self.error_inputs[tab_key] = {"Регулирование": [], "Восстановление": []}
+        sub_keys = self._subtopic_keys(tab_key)
+        self.route_inputs[tab_key] = {sub_keys[0]: [], sub_keys[1]: []}
+        self.route_weight_inputs[tab_key] = {sub_keys[0]: [], sub_keys[1]: []}
+        self.error_inputs[tab_key] = {sub_keys[0]: [], sub_keys[1]: []}
         self.error_sum_inputs[tab_key] = {}
-        self.step_inputs[tab_key] = {"Регулирование": [], "Восстановление": []}
+        self.step_inputs[tab_key] = {sub_keys[0]: [], sub_keys[1]: []}
         self.path_inputs[tab_key] = {}
 
         # Вероятности выбора подтем
         prob_group = QGroupBox("Вероятности выбора подтем")
         prob_layout = QHBoxLayout()
         prob_layout.setContentsMargins(5, 5, 5, 5)
-        prob_layout.addWidget(QLabel("P(Регулирование):"))
+        prob_layout.addWidget(QLabel(f"P({sub_keys[0]}):"))
         prob_inputs = [QLineEdit("0.5"), QLineEdit("0.5")]
         self.subtopic_prob_inputs[tab_key] = prob_inputs
         for le in prob_inputs:
@@ -198,7 +204,7 @@ class MainWindow(QMainWindow):
             le.textChanged.connect(lambda _, tk=tab_key: self.update_subtopic_prob_sum(tk))
         prob_layout.addWidget(prob_inputs[0])
         prob_layout.addSpacing(20)
-        prob_layout.addWidget(QLabel("P(Восстановление):"))
+        prob_layout.addWidget(QLabel(f"P({sub_keys[1]}):"))
         prob_layout.addWidget(prob_inputs[1])
         prob_layout.addSpacing(20)
         prob_layout.addWidget(QLabel("Сумма:"))
@@ -214,7 +220,7 @@ class MainWindow(QMainWindow):
         container_layout.addWidget(prob_group)
         self.update_subtopic_prob_sum(tab_key)
 
-        def create_set_section(title, subtopic_name):
+        def create_set_section(title, subtopic_name, default_path):
             group = QGroupBox(title)
             vbox = QVBoxLayout()
             vbox.setSpacing(5)
@@ -222,7 +228,6 @@ class MainWindow(QMainWindow):
 
             file_layout = QHBoxLayout()
             file_layout.addWidget(QLabel("Файл:"))
-            default_path = "подтема1.txt" if subtopic_name == 'Регулирование' else "подтема2.txt"
             le_path = QLineEdit(default_path)
             le_path.setFixedHeight(28)
             self.path_inputs[tab_key][subtopic_name] = le_path
@@ -414,8 +419,13 @@ class MainWindow(QMainWindow):
             group.setLayout(vbox)
             return group
 
-        container_layout.addWidget(create_set_section("Подтема 1 (Регулирование)", "Регулирование"))
-        container_layout.addWidget(create_set_section("Подтема 2 (Восстановление)", "Восстановление"))
+        if tab_key == "ЛР1":
+            sec1_title, sec2_title = "Подтема 1", "Подтема 2"
+        else:
+            sec1_title, sec2_title = "Подтема 1 (Регулирование)", "Подтема 2 (Восстановление)"
+
+        container_layout.addWidget(create_set_section(sec1_title, sub_keys[0], "подтема1.txt"))
+        container_layout.addWidget(create_set_section(sec2_title, sub_keys[1], "подтема2.txt"))
 
         scroll.setWidget(container_widget)
         return scroll
@@ -521,7 +531,7 @@ class MainWindow(QMainWindow):
 
     def auto_load_initial_files(self):
         for tab_key in ["ЛР1", "ЛР2"]:
-            for subtopic_name in ["Регулирование", "Восстановление"]:
+            for subtopic_name in self._subtopic_keys(tab_key):
                 self.load_file_to_gui(tab_key, subtopic_name, silent=True)
 
     def load_file_to_gui(self, tab_key, subtopic_name, silent=False):
@@ -636,13 +646,14 @@ class MainWindow(QMainWindow):
 
     def sync_ui_to_models(self, strict_probs=True, strict_err_subtopics=None, tab_key="ЛР1"):
         self.update_subtopic_prob_sum(tab_key)
-        for s in ["Регулирование", "Восстановление"]:
+        sub_keys = self._subtopic_keys(tab_key)
+        for s in sub_keys:
             self.update_error_prob_sum(s, tab_key)
 
         target_model = self.lab1_model if tab_key == "ЛР1" else self.lab2_data_model
 
         # P_m_i + t_step
-        for subtopic_name in ["Регулирование", "Восстановление"]:
+        for subtopic_name in sub_keys:
             check_this_err = strict_probs if strict_err_subtopics is None else (subtopic_name in strict_err_subtopics)
             if check_this_err:
                 errs = self.get_error_probs_checked(subtopic_name, tab_key)
@@ -684,7 +695,8 @@ class MainWindow(QMainWindow):
 
     def get_routes_data(self, tab_key="ЛР1"):
         """Возвращает {подтема: [(route, weight), ...]}."""
-        routes = {"Регулирование": [], "Восстановление": []}
+        sub_keys = self._subtopic_keys(tab_key)
+        routes = {sub_keys[0]: [], sub_keys[1]: []}
         for sub_name in routes:
             weights_le = self.route_weight_inputs[tab_key][sub_name]
             for i, row_boxes in enumerate(self.route_inputs[tab_key][sub_name]):
@@ -742,8 +754,8 @@ class MainWindow(QMainWindow):
 
         self.set_combo = QComboBox()
         self.set_combo.addItems([
-            "Подтема 1 (Регулирование)",
-            "Подтема 2 (Восстановление)",
+            "Подтема 1",
+            "Подтема 2",
             "Обе подтемы (общее время темы)"
         ])
 
@@ -898,32 +910,32 @@ class MainWindow(QMainWindow):
             if p_override is not None:
                 err_subtopics = set()
             elif sub_idx == 0:
-                err_subtopics = {"Регулирование"}
+                err_subtopics = {"Подтема 1"}
             elif sub_idx == 1:
-                err_subtopics = {"Восстановление"}
+                err_subtopics = {"Подтема 2"}
             else:
-                err_subtopics = {"Регулирование", "Восстановление"}
+                err_subtopics = {"Подтема 1", "Подтема 2"}
 
             self.sync_ui_to_models(strict_probs=True, strict_err_subtopics=err_subtopics, tab_key="ЛР1")
 
             if sub_idx == 0:
-                label = "Регулирование"
-                result_key = "Регулирование"
-                if not routes_data["Регулирование"]:
+                label = "Подтема 1"
+                result_key = "Подтема 1"
+                if not routes_data["Подтема 1"]:
                     QMessageBox.warning(self, "Внимание",
-                                        "Не заданы маршруты для подтемы «Регулирование».")
+                                        "Не заданы маршруты для «Подтемы 1».")
                     return
             elif sub_idx == 1:
-                label = "Восстановление"
-                result_key = "Восстановление"
-                if not routes_data["Восстановление"]:
+                label = "Подтема 2"
+                result_key = "Подтема 2"
+                if not routes_data["Подтема 2"]:
                     QMessageBox.warning(self, "Внимание",
-                                        "Не заданы маршруты для подтемы «Восстановление».")
+                                        "Не заданы маршруты для «Подтемы 2».")
                     return
             else:
                 label = "Общее (обе подтемы)"
                 result_key = "Общее"
-                if not routes_data["Регулирование"] or not routes_data["Восстановление"]:
+                if not routes_data["Подтема 1"] or not routes_data["Подтема 2"]:
                     QMessageBox.warning(self, "Внимание",
                                         "Задайте маршруты для обеих подтем.")
                     return
@@ -944,14 +956,14 @@ class MainWindow(QMainWindow):
 
             # Теоретическое среднее
             if sub_idx in (0, 1):
-                sn = "Регулирование" if sub_idx == 0 else "Восстановление"
+                sn = "Подтема 1" if sub_idx == 0 else "Подтема 2"
                 mean_theory = self._compute_mean_theory(
                     routes_data[sn], sn, p_override, model=self.lab1_model)
             else:
                 m1 = self._compute_mean_theory(
-                    routes_data["Регулирование"], "Регулирование", p_override, model=self.lab1_model)
+                    routes_data["Подтема 1"], "Подтема 1", p_override, model=self.lab1_model)
                 m2 = self._compute_mean_theory(
-                    routes_data["Восстановление"], "Восстановление", p_override, model=self.lab1_model)
+                    routes_data["Подтема 2"], "Подтема 2", p_override, model=self.lab1_model)
                 p1, p2 = self.lab1_model.subtopic_probs
                 tot = p1 + p2
                 if tot <= 0:

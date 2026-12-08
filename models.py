@@ -3,16 +3,17 @@ import numpy as np
 
 
 class Lab1Model:
-    def __init__(self):
+    def __init__(self, subtopic_keys=("Подтема 1", "Подтема 2")):
+        k1, k2 = subtopic_keys
         self.subtopics = {
-            "Регулирование": {
+            k1: {
                 "P_m_i": [0.25, 0.05, 0.17, 0.12, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1],
                 "t_step": [
                     [2.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                     [0.0, 0.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
                 ]
             },
-            "Восстановление": {
+            k2: {
                 "P_m_i": [0.0, 0.1, 0.2, 0.2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1],
                 "t_step": [
                     [1.0, 0.0, 10.0, 7.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -61,11 +62,12 @@ class Lab1Model:
         return random.choices(routes, weights=weights)[0]
 
     def simulate_lab1(self, n_samples=1000, p_error_override=None, routes_data=None):
-        results = {"Регулирование": [], "Восстановление": [], "Общее": []}
+        keys = list(self.subtopics.keys())
+        results = {k: [] for k in keys}
+        results["Общее"] = []
         if not routes_data:
             return results
 
-        keys = list(self.subtopics.keys())
         for _ in range(n_samples):
             idx = random.choices([0, 1], weights=self.subtopic_probs)[0]
             subtopic_name = keys[idx]
@@ -95,10 +97,10 @@ class Lab2Model:
         rest_routes = {"Восстановление": routes_data.get("Восстановление", [])}
 
         reg_results = self.lab1.simulate_lab1(1000, routes_data=reg_routes)
-        t_reg_mean = np.mean(reg_results["Регулирование"]) if reg_results["Регулирование"] else 5.0
+        t_reg_mean = np.mean(reg_results["Регулирование"]) if reg_results.get("Регулирование") else 5.0
 
         rest_results = self.lab1.simulate_lab1(1000, routes_data=rest_routes)
-        t_rest_mean = np.mean(rest_results["Восстановление"]) if rest_results["Восстановление"] else 10.0
+        t_rest_mean = np.mean(rest_results["Восстановление"]) if rest_results.get("Восстановление") else 10.0
 
         cycles = []
         sum_fail = 0.0
