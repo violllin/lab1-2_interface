@@ -1,3 +1,4 @@
+import copy
 import sys
 import numpy as np
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget,
@@ -6,7 +7,7 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget,
                              QHeaderView, QGroupBox, QComboBox,
                              QMessageBox, QFormLayout, QDoubleSpinBox, QSpinBox,
                              QListWidget, QStackedWidget, QGridLayout, QScrollArea,
-                             QFileDialog)
+                             QFileDialog, QTabWidget)
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QIntValidator, QPalette
 import matplotlib
@@ -27,6 +28,7 @@ class MainWindow(QMainWindow):
 
         self.lab1_model = Lab1Model()
         self.lab2_model = Lab2Model(self.lab1_model)
+        self.lab2_data_model = Lab1Model()
 
         self.setStyleSheet("""
             QMainWindow, QWidget, QDialog, QMessageBox, QScrollArea {
@@ -113,6 +115,26 @@ class MainWindow(QMainWindow):
                 color: #8e44ad;
                 border-left: 4px solid #8e44ad;
             }
+            QTabWidget::pane {
+                border: 2px solid #dcdde1;
+                border-radius: 6px;
+                background-color: #ffffff;
+            }
+            QTabBar::tab {
+                background-color: #f8f9fa;
+                color: #7f8c8d;
+                font-weight: bold;
+                padding: 8px 18px;
+                border: 1px solid #dcdde1;
+                border-bottom: none;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+                margin-right: 4px;
+            }
+            QTabBar::tab:selected {
+                background-color: #f4ecf7;
+                color: #8e44ad;
+            }
         """)
 
         main_widget = QWidget()
@@ -147,10 +169,7 @@ class MainWindow(QMainWindow):
         self.sidebar.setCurrentRow(0)
 
     # ----------------------------- DATA PAGE -----------------------------
-    def init_data_page(self):
-        layout = QVBoxLayout(self.page_data)
-        layout.setContentsMargins(10, 10, 10, 10)
-
+    def _create_data_set_widget(self, tab_key):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; background-color: #ffffff; }")
@@ -158,40 +177,42 @@ class MainWindow(QMainWindow):
         container_widget = QWidget()
         container_layout = QVBoxLayout(container_widget)
 
-        self.route_inputs = {"Регулирование": [], "Восстановление": []}
-        self.route_weight_inputs = {"Регулирование": [], "Восстановление": []}
-        self.error_inputs = {"Регулирование": [], "Восстановление": []}
-        self.error_sum_inputs = {}
-        self.step_inputs = {"Регулирование": [], "Восстановление": []}
-        self.path_inputs = {}
+        self.route_inputs[tab_key] = {"Регулирование": [], "Восстановление": []}
+        self.route_weight_inputs[tab_key] = {"Регулирование": [], "Восстановление": []}
+        self.error_inputs[tab_key] = {"Регулирование": [], "Восстановление": []}
+        self.error_sum_inputs[tab_key] = {}
+        self.step_inputs[tab_key] = {"Регулирование": [], "Восстановление": []}
+        self.path_inputs[tab_key] = {}
 
         # Вероятности выбора подтем
         prob_group = QGroupBox("Вероятности выбора подтем")
         prob_layout = QHBoxLayout()
         prob_layout.setContentsMargins(5, 5, 5, 5)
         prob_layout.addWidget(QLabel("P(Регулирование):"))
-        self.subtopic_prob_inputs = [QLineEdit("0.5"), QLineEdit("0.5")]
-        for le in self.subtopic_prob_inputs:
+        prob_inputs = [QLineEdit("0.5"), QLineEdit("0.5")]
+        self.subtopic_prob_inputs[tab_key] = prob_inputs
+        for le in prob_inputs:
             le.setFixedWidth(70)
             le.setFixedHeight(28)
             le.setAlignment(Qt.AlignCenter)
-            le.textChanged.connect(self.update_subtopic_prob_sum)
-        prob_layout.addWidget(self.subtopic_prob_inputs[0])
+            le.textChanged.connect(lambda _, tk=tab_key: self.update_subtopic_prob_sum(tk))
+        prob_layout.addWidget(prob_inputs[0])
         prob_layout.addSpacing(20)
         prob_layout.addWidget(QLabel("P(Восстановление):"))
-        prob_layout.addWidget(self.subtopic_prob_inputs[1])
+        prob_layout.addWidget(prob_inputs[1])
         prob_layout.addSpacing(20)
         prob_layout.addWidget(QLabel("Сумма:"))
-        self.subtopic_prob_sum_input = QLineEdit("1.0000")
-        self.subtopic_prob_sum_input.setFixedWidth(85)
-        self.subtopic_prob_sum_input.setFixedHeight(28)
-        self.subtopic_prob_sum_input.setAlignment(Qt.AlignCenter)
-        self.subtopic_prob_sum_input.setReadOnly(True)
-        prob_layout.addWidget(self.subtopic_prob_sum_input)
+        sum_input = QLineEdit("1.0000")
+        sum_input.setFixedWidth(85)
+        sum_input.setFixedHeight(28)
+        sum_input.setAlignment(Qt.AlignCenter)
+        sum_input.setReadOnly(True)
+        self.subtopic_prob_sum_input[tab_key] = sum_input
+        prob_layout.addWidget(sum_input)
         prob_layout.addStretch()
         prob_group.setLayout(prob_layout)
         container_layout.addWidget(prob_group)
-        self.update_subtopic_prob_sum()
+        self.update_subtopic_prob_sum(tab_key)
 
         def create_set_section(title, subtopic_name):
             group = QGroupBox(title)
@@ -204,15 +225,15 @@ class MainWindow(QMainWindow):
             default_path = "подтема1.txt" if subtopic_name == 'Регулирование' else "подтема2.txt"
             le_path = QLineEdit(default_path)
             le_path.setFixedHeight(28)
-            self.path_inputs[subtopic_name] = le_path
+            self.path_inputs[tab_key][subtopic_name] = le_path
             file_layout.addWidget(le_path, 1)
 
             btn_load = QPushButton("Загрузить")
-            btn_load.clicked.connect(lambda _, s=subtopic_name: self.load_file_to_gui(s))
+            btn_load.clicked.connect(lambda _, tk=tab_key, s=subtopic_name: self.load_file_to_gui(tk, s))
             file_layout.addWidget(btn_load)
 
             btn_save = QPushButton("Сохранить")
-            btn_save.clicked.connect(lambda _, s=subtopic_name: self.save_file_from_gui(s))
+            btn_save.clicked.connect(lambda _, tk=tab_key, s=subtopic_name: self.save_file_from_gui(tk, s))
             file_layout.addWidget(btn_save)
 
             vbox.addLayout(file_layout)
@@ -232,7 +253,7 @@ class MainWindow(QMainWindow):
             dummy_h.setFixedHeight(28)
             err_layout.addWidget(dummy_h)
 
-            self.error_inputs[subtopic_name] = []
+            self.error_inputs[tab_key][subtopic_name] = []
             for i in range(10):
                 h = QHBoxLayout()
                 h.setSpacing(6)
@@ -246,10 +267,10 @@ class MainWindow(QMainWindow):
                 le.setFixedWidth(45)
                 le.setFixedHeight(28)
                 le.setAlignment(Qt.AlignCenter)
-                le.textChanged.connect(lambda _, s=subtopic_name: self.update_error_prob_sum(s))
+                le.textChanged.connect(lambda _, tk=tab_key, s=subtopic_name: self.update_error_prob_sum(tk, s))
                 h.addWidget(le)
                 err_layout.addLayout(h)
-                self.error_inputs[subtopic_name].append(le)
+                self.error_inputs[tab_key][subtopic_name].append(le)
 
             sum_h = QHBoxLayout()
             sum_h.setSpacing(4)
@@ -266,12 +287,12 @@ class MainWindow(QMainWindow):
             sum_le.setReadOnly(True)
             sum_h.addWidget(sum_le)
             err_layout.addLayout(sum_h)
-            self.error_sum_inputs[subtopic_name] = sum_le
+            self.error_sum_inputs[tab_key][subtopic_name] = sum_le
 
             err_group.setLayout(err_layout)
             err_group.setFixedWidth(135)
             columns_layout.addWidget(err_group)
-            self.update_error_prob_sum(subtopic_name)
+            self.update_error_prob_sum(tab_key, subtopic_name)
 
             # 2. Колонка: Маршруты + вес
             routes_group = QGroupBox("Маршруты (шаги; 0 = конец) + вес")
@@ -309,8 +330,8 @@ class MainWindow(QMainWindow):
             lbl_w.setFixedHeight(28)
             routes_grid.addWidget(lbl_w, 0, 12)
 
-            self.route_inputs[subtopic_name] = []
-            self.route_weight_inputs[subtopic_name] = []
+            self.route_inputs[tab_key][subtopic_name] = []
+            self.route_weight_inputs[tab_key][subtopic_name] = []
 
             for row_idx in range(10):
                 lbl = QLabel(f"М{row_idx + 1}")
@@ -328,7 +349,7 @@ class MainWindow(QMainWindow):
                     le.setValidator(QIntValidator(0, 99))
                     routes_grid.addWidget(le, row_idx + 1, col_idx + 1)
                     row_boxes.append(le)
-                self.route_inputs[subtopic_name].append(row_boxes)
+                self.route_inputs[tab_key][subtopic_name].append(row_boxes)
 
                 # пустой столбец-разделитель в каждой строке
                 spacer_row = QLabel("")
@@ -341,7 +362,7 @@ class MainWindow(QMainWindow):
                 w_le.setFixedHeight(28)
                 w_le.setAlignment(Qt.AlignCenter)
                 routes_grid.addWidget(w_le, row_idx + 1, 12)
-                self.route_weight_inputs[subtopic_name].append(w_le)
+                self.route_weight_inputs[tab_key][subtopic_name].append(w_le)
 
             grid_container.addLayout(routes_grid)
             grid_container.addStretch()
@@ -360,7 +381,7 @@ class MainWindow(QMainWindow):
             dummy_h2.setFixedHeight(28)
             steps_layout.addWidget(dummy_h2)
 
-            self.step_inputs[subtopic_name] = []
+            self.step_inputs[tab_key][subtopic_name] = []
 
             for i in range(10):
                 h = QHBoxLayout()
@@ -383,7 +404,7 @@ class MainWindow(QMainWindow):
                 h.addWidget(le1)
                 h.addWidget(le2)
                 steps_layout.addLayout(h)
-                self.step_inputs[subtopic_name].append((le1, le2))
+                self.step_inputs[tab_key][subtopic_name].append((le1, le2))
 
             steps_group.setLayout(steps_layout)
             steps_group.setFixedWidth(190)
@@ -397,7 +418,25 @@ class MainWindow(QMainWindow):
         container_layout.addWidget(create_set_section("Подтема 2 (Восстановление)", "Восстановление"))
 
         scroll.setWidget(container_widget)
-        layout.addWidget(scroll)
+        return scroll
+
+    def init_data_page(self):
+        layout = QVBoxLayout(self.page_data)
+        layout.setContentsMargins(10, 10, 10, 10)
+
+        self.route_inputs = {}
+        self.route_weight_inputs = {}
+        self.error_inputs = {}
+        self.error_sum_inputs = {}
+        self.step_inputs = {}
+        self.path_inputs = {}
+        self.subtopic_prob_inputs = {}
+        self.subtopic_prob_sum_input = {}
+
+        self.data_tabs = QTabWidget()
+        self.data_tabs.addTab(self._create_data_set_widget("ЛР1"), "ЛР1")
+        self.data_tabs.addTab(self._create_data_set_widget("ЛР2"), "ЛР2")
+        layout.addWidget(self.data_tabs)
 
     def _parse_prob_input(self, line_edit):
         raw = line_edit.text().strip().replace(',', '.')
@@ -408,56 +447,59 @@ class MainWindow(QMainWindow):
             raise ValueError("Вероятность должна быть в диапазоне от 0 до 1.")
         return val
 
-    def get_subtopic_probs_checked(self):
-        p1 = self._parse_prob_input(self.subtopic_prob_inputs[0])
-        p2 = self._parse_prob_input(self.subtopic_prob_inputs[1])
+    def get_subtopic_probs_checked(self, tab_key="ЛР1"):
+        p1 = self._parse_prob_input(self.subtopic_prob_inputs[tab_key][0])
+        p2 = self._parse_prob_input(self.subtopic_prob_inputs[tab_key][1])
         total = p1 + p2
         if abs(total - 1.0) > 1e-6:
             raise ValueError(
-                f"Сумма вероятностей выбора подтем должна равняться 1, "
+                f"[{tab_key}] Сумма вероятностей выбора подтем должна равняться 1, "
                 f"сейчас она равна {total:.4f}."
             )
         return p1, p2, total
 
-    def update_subtopic_prob_sum(self):
+    def update_subtopic_prob_sum(self, tab_key="ЛР1"):
+        sum_input = self.subtopic_prob_sum_input.get(tab_key)
+        if not sum_input:
+            return
         try:
-            p1 = self._parse_prob_input(self.subtopic_prob_inputs[0])
-            p2 = self._parse_prob_input(self.subtopic_prob_inputs[1])
+            p1 = self._parse_prob_input(self.subtopic_prob_inputs[tab_key][0])
+            p2 = self._parse_prob_input(self.subtopic_prob_inputs[tab_key][1])
             total = p1 + p2
-            self.subtopic_prob_sum_input.setText(f"{total:.4f}")
+            sum_input.setText(f"{total:.4f}")
             if abs(total - 1.0) <= 1e-6:
-                self.subtopic_prob_sum_input.setStyleSheet(
+                sum_input.setStyleSheet(
                     "background-color: #eafaf1; border: 1px solid #27ae60; "
                     "padding: 5px; border-radius: 4px; color: #1e8449; font-weight: bold;"
                 )
             else:
-                self.subtopic_prob_sum_input.setStyleSheet(
+                sum_input.setStyleSheet(
                     "background-color: #fdedec; border: 1px solid #e74c3c; "
                     "padding: 5px; border-radius: 4px; color: #c0392b; font-weight: bold;"
                 )
         except ValueError:
-            self.subtopic_prob_sum_input.setText("Ошибка")
-            self.subtopic_prob_sum_input.setStyleSheet(
+            sum_input.setText("Ошибка")
+            sum_input.setStyleSheet(
                 "background-color: #fdedec; border: 1px solid #e74c3c; "
                 "padding: 5px; border-radius: 4px; color: #c0392b; font-weight: bold;"
             )
 
-    def get_error_probs_checked(self, subtopic_name):
-        errs = [self._parse_prob_input(le) for le in self.error_inputs[subtopic_name]]
+    def get_error_probs_checked(self, subtopic_name, tab_key="ЛР1"):
+        errs = [self._parse_prob_input(le) for le in self.error_inputs[tab_key][subtopic_name]]
         total = sum(errs)
         if abs(total - 1.0) > 1e-6:
             raise ValueError(
-                f"Сумма вероятностей P ошибки на шаге для «{subtopic_name}» "
+                f"[{tab_key}] Сумма вероятностей P ошибки на шаге для «{subtopic_name}» "
                 f"должна равняться 1, сейчас она равна {total:.4f}."
             )
         return errs
 
-    def update_error_prob_sum(self, subtopic_name):
-        sum_le = self.error_sum_inputs.get(subtopic_name)
+    def update_error_prob_sum(self, subtopic_name, tab_key="ЛР1"):
+        sum_le = self.error_sum_inputs.get(tab_key, {}).get(subtopic_name)
         if not sum_le:
             return
         try:
-            errs = [self._parse_prob_input(le) for le in self.error_inputs[subtopic_name]]
+            errs = [self._parse_prob_input(le) for le in self.error_inputs[tab_key][subtopic_name]]
             total = sum(errs)
             sum_le.setText(f"{total:.4f}")
             if abs(total - 1.0) <= 1e-6:
@@ -478,17 +520,18 @@ class MainWindow(QMainWindow):
             )
 
     def auto_load_initial_files(self):
-        for subtopic_name in ["Регулирование", "Восстановление"]:
-            self.load_file_to_gui(subtopic_name, silent=True)
+        for tab_key in ["ЛР1", "ЛР2"]:
+            for subtopic_name in ["Регулирование", "Восстановление"]:
+                self.load_file_to_gui(tab_key, subtopic_name, silent=True)
 
-    def load_file_to_gui(self, subtopic_name, silent=False):
-        path_le = self.path_inputs[subtopic_name]
+    def load_file_to_gui(self, tab_key, subtopic_name, silent=False):
+        path_le = self.path_inputs[tab_key][subtopic_name]
         filepath = path_le.text().strip()
 
         if not silent and not filepath:
             options = QFileDialog.Options()
             filepath, _ = QFileDialog.getOpenFileName(
-                self, f"Выберите txt файл для {subtopic_name}", "",
+                self, f"Выберите txt файл для {subtopic_name} ({tab_key})", "",
                 "Text Files (*.txt);;All Files (*)", options=options
             )
             if filepath:
@@ -504,7 +547,7 @@ class MainWindow(QMainWindow):
             return
 
         # 1. Маршруты
-        boxes = self.route_inputs[subtopic_name]
+        boxes = self.route_inputs[tab_key][subtopic_name]
         for r in range(len(boxes)):
             for c in range(len(boxes[r])):
                 boxes[r][c].setText("0")
@@ -519,17 +562,17 @@ class MainWindow(QMainWindow):
         # 2. Веса маршрутов
         if "route_probs" in data:
             for i, w in enumerate(data["route_probs"]):
-                if i < len(self.route_weight_inputs[subtopic_name]):
-                    self.route_weight_inputs[subtopic_name][i].setText(str(w))
+                if i < len(self.route_weight_inputs[tab_key][subtopic_name]):
+                    self.route_weight_inputs[tab_key][subtopic_name][i].setText(str(w))
 
         # 3. P_m_i
         for i, p_val in enumerate(data["P_m_i"]):
-            if i < len(self.error_inputs[subtopic_name]):
-                self.error_inputs[subtopic_name][i].setText(str(p_val))
-        self.update_error_prob_sum(subtopic_name)
+            if i < len(self.error_inputs[tab_key][subtopic_name]):
+                self.error_inputs[tab_key][subtopic_name][i].setText(str(p_val))
+        self.update_error_prob_sum(subtopic_name, tab_key)
 
         # 4. Таблица шагов
-        step_boxes = self.step_inputs[subtopic_name]
+        step_boxes = self.step_inputs[tab_key][subtopic_name]
         consts = data["t_step"][0]
         mus = data["t_step"][1]
         for i in range(len(step_boxes)):
@@ -538,25 +581,25 @@ class MainWindow(QMainWindow):
             if i < len(mus):
                 step_boxes[i][1].setText(str(mus[i]))
 
-        self.sync_ui_to_models(strict_probs=False)
+        self.sync_ui_to_models(strict_probs=False, tab_key=tab_key)
         if not silent:
             QMessageBox.information(self, "Успех",
-                                    f"Данные для {subtopic_name} успешно загружены из {filepath}!")
+                                    f"Данные для {subtopic_name} ({tab_key}) успешно загружены из {filepath}!")
 
-    def save_file_from_gui(self, subtopic_name):
-        path_le = self.path_inputs[subtopic_name]
+    def save_file_from_gui(self, tab_key, subtopic_name):
+        path_le = self.path_inputs[tab_key][subtopic_name]
         filepath = path_le.text().strip()
         if not filepath:
             return
         try:
-            self.sync_ui_to_models(strict_probs=True)
-            sub_data = self.lab1_model.subtopics[subtopic_name]
+            target_model = self.sync_ui_to_models(strict_probs=True, tab_key=tab_key)
+            sub_data = target_model.subtopics[subtopic_name]
 
             # Все 10 строк матрицы маршрутов (как ввели)
             matrix_rows = []
             for r in range(10):
                 row = []
-                for le in self.route_inputs[subtopic_name][r]:
+                for le in self.route_inputs[tab_key][subtopic_name][r]:
                     val = le.text().strip()
                     try:
                         row.append(int(val) if val else 0)
@@ -566,7 +609,7 @@ class MainWindow(QMainWindow):
 
             # Все 10 весов
             weights_all = []
-            for le in self.route_weight_inputs[subtopic_name]:
+            for le in self.route_weight_inputs[tab_key][subtopic_name]:
                 try:
                     weights_all.append(float(le.text().replace(',', '.')))
                 except ValueError:
@@ -591,27 +634,29 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Ошибка", f"Не удалось сохранить файл: {e}")
 
-    def sync_ui_to_models(self, strict_probs=True, strict_err_subtopics=None):
-        self.update_subtopic_prob_sum()
+    def sync_ui_to_models(self, strict_probs=True, strict_err_subtopics=None, tab_key="ЛР1"):
+        self.update_subtopic_prob_sum(tab_key)
         for s in ["Регулирование", "Восстановление"]:
-            self.update_error_prob_sum(s)
+            self.update_error_prob_sum(s, tab_key)
+
+        target_model = self.lab1_model if tab_key == "ЛР1" else self.lab2_data_model
 
         # P_m_i + t_step
         for subtopic_name in ["Регулирование", "Восстановление"]:
             check_this_err = strict_probs if strict_err_subtopics is None else (subtopic_name in strict_err_subtopics)
             if check_this_err:
-                errs = self.get_error_probs_checked(subtopic_name)
+                errs = self.get_error_probs_checked(subtopic_name, tab_key)
             else:
                 errs = []
-                for le in self.error_inputs[subtopic_name]:
+                for le in self.error_inputs[tab_key][subtopic_name]:
                     try:
                         errs.append(float(le.text().replace(',', '.')))
                     except ValueError:
                         errs.append(0.1)
-            self.lab1_model.subtopics[subtopic_name]["P_m_i"] = errs
+            target_model.subtopics[subtopic_name]["P_m_i"] = errs
 
             consts, mus = [], []
-            for le1, le2 in self.step_inputs[subtopic_name]:
+            for le1, le2 in self.step_inputs[tab_key][subtopic_name]:
                 try:
                     consts.append(float(le1.text().replace(',', '.')))
                 except ValueError:
@@ -620,27 +665,29 @@ class MainWindow(QMainWindow):
                     mus.append(float(le2.text().replace(',', '.')))
                 except ValueError:
                     mus.append(0.0)
-            self.lab1_model.subtopics[subtopic_name]["t_step"] = [consts, mus]
+            target_model.subtopics[subtopic_name]["t_step"] = [consts, mus]
 
         # Вероятности подтем
         if strict_probs:
-            p1, p2, _ = self.get_subtopic_probs_checked()
-            self.lab1_model.subtopic_probs = [p1, p2]
+            p1, p2, _ = self.get_subtopic_probs_checked(tab_key)
+            target_model.subtopic_probs = [p1, p2]
         else:
             try:
-                p1 = self._parse_prob_input(self.subtopic_prob_inputs[0])
-                p2 = self._parse_prob_input(self.subtopic_prob_inputs[1])
+                p1 = self._parse_prob_input(self.subtopic_prob_inputs[tab_key][0])
+                p2 = self._parse_prob_input(self.subtopic_prob_inputs[tab_key][1])
                 if abs((p1 + p2) - 1.0) <= 1e-6:
-                    self.lab1_model.subtopic_probs = [p1, p2]
+                    target_model.subtopic_probs = [p1, p2]
             except ValueError:
                 pass
 
-    def get_routes_data(self):
+        return target_model
+
+    def get_routes_data(self, tab_key="ЛР1"):
         """Возвращает {подтема: [(route, weight), ...]}."""
         routes = {"Регулирование": [], "Восстановление": []}
         for sub_name in routes:
-            weights_le = self.route_weight_inputs[sub_name]
-            for i, row_boxes in enumerate(self.route_inputs[sub_name]):
+            weights_le = self.route_weight_inputs[tab_key][sub_name]
+            for i, row_boxes in enumerate(self.route_inputs[tab_key][sub_name]):
                 route = []
                 for le in row_boxes:
                     val = le.text().strip()
@@ -660,9 +707,10 @@ class MainWindow(QMainWindow):
                     routes[sub_name].append((route, w))
         return routes
 
-    def _compute_mean_theory(self, routes_with_weights, subtopic_name, p_override):
+    def _compute_mean_theory(self, routes_with_weights, subtopic_name, p_override, model=None):
         if not routes_with_weights:
             return 0.0
+        target_model = model if model is not None else self.lab1_model
         total_w = sum(w for _, w in routes_with_weights)
         use_uniform = total_w <= 0
         if use_uniform:
@@ -672,13 +720,13 @@ class MainWindow(QMainWindow):
         for route, w in routes_with_weights:
             r_mean = 0.0
             for step in route:
-                step_idx = (step - 1) % len(self.lab1_model.subtopics[subtopic_name]["P_m_i"])
-                st = self.lab1_model.subtopics[subtopic_name]["t_step"]
+                step_idx = (step - 1) % len(target_model.subtopics[subtopic_name]["P_m_i"])
+                st = target_model.subtopics[subtopic_name]["t_step"]
                 const_val = st[0][step_idx]
                 mu_val = st[1][step_idx]
                 step_m = const_val if const_val != 0.0 else mu_val
                 p_err = (p_override if p_override is not None
-                         else self.lab1_model.subtopics[subtopic_name]["P_m_i"][step_idx])
+                         else target_model.subtopics[subtopic_name]["P_m_i"][step_idx])
                 r_mean += step_m * (1.0 + p_err)
             ww = 1.0 if use_uniform else w
             m += r_mean * (ww / total_w)
@@ -838,7 +886,7 @@ class MainWindow(QMainWindow):
             self.lab1_model.sigma_coef = self.spin_sigma.value()
 
             n = self.spin_n.value()
-            routes_data = self.get_routes_data()
+            routes_data = self.get_routes_data("ЛР1")
             sub_idx = self.set_combo.currentIndex()
 
             # Pi-пресет
@@ -856,7 +904,7 @@ class MainWindow(QMainWindow):
             else:
                 err_subtopics = {"Регулирование", "Восстановление"}
 
-            self.sync_ui_to_models(strict_probs=True, strict_err_subtopics=err_subtopics)
+            self.sync_ui_to_models(strict_probs=True, strict_err_subtopics=err_subtopics, tab_key="ЛР1")
 
             if sub_idx == 0:
                 label = "Регулирование"
@@ -898,12 +946,12 @@ class MainWindow(QMainWindow):
             if sub_idx in (0, 1):
                 sn = "Регулирование" if sub_idx == 0 else "Восстановление"
                 mean_theory = self._compute_mean_theory(
-                    routes_data[sn], sn, p_override)
+                    routes_data[sn], sn, p_override, model=self.lab1_model)
             else:
                 m1 = self._compute_mean_theory(
-                    routes_data["Регулирование"], "Регулирование", p_override)
+                    routes_data["Регулирование"], "Регулирование", p_override, model=self.lab1_model)
                 m2 = self._compute_mean_theory(
-                    routes_data["Восстановление"], "Восстановление", p_override)
+                    routes_data["Восстановление"], "Восстановление", p_override, model=self.lab1_model)
                 p1, p2 = self.lab1_model.subtopic_probs
                 tot = p1 + p2
                 if tot <= 0:
@@ -948,13 +996,17 @@ class MainWindow(QMainWindow):
     # ----------------------------- RUN LAB2 -----------------------------
     def run_lab2(self):
         try:
-            self.sync_ui_to_models(strict_probs=True)
-            routes_data = self.get_routes_data()
+            self.lab2_data_model.sigma_coef = self.spin_sigma.value()
+            self.sync_ui_to_models(strict_probs=True, tab_key="ЛР2")
+            routes_data = self.get_routes_data("ЛР2")
             if not routes_data["Регулирование"] or not routes_data["Восстановление"]:
                 QMessageBox.warning(self, "Ошибка", "Заполните маршруты для обоих наборов!")
                 return
 
-            cycles, total_loss, t_reg, t_rest = self.lab2_model.run_simulation(
+            sim_model = copy.deepcopy(self.lab2_data_model)
+            lab2_runner = Lab2Model(sim_model)
+
+            cycles, total_loss, t_reg, t_rest = lab2_runner.run_simulation(
                 self.spin_lambda1.value(),
                 self.spin_lambda2.value(),
                 1.0,
