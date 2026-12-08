@@ -321,7 +321,7 @@ class MainWindow(QMainWindow):
             columns_layout.addWidget(routes_group, 1)
 
             # 3. Колонка: Таблица шагов
-            steps_group = QGroupBox("Таблица шагов (конст. | μ)")
+            steps_group = QGroupBox("Время шага (конст. | μ)")
             steps_layout = QVBoxLayout()
             steps_layout.setSpacing(4)
             steps_layout.setContentsMargins(10, 0, 10, 5)
